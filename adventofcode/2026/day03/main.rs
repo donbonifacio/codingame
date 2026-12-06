@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 struct Map {
     grid: Vec<Vec<u8>>,
 }
@@ -9,70 +11,50 @@ impl Map {
         }
     }
 
-    fn is_wall(&self, x: usize, y: usize) -> bool {
-        self.grid[y][x] == b'#'
+    fn walls(&self) -> Vec<(isize, isize)> {
+        self.grid
+            .iter()
+            .enumerate()
+            .flat_map(|(y, row)| {
+                row.iter()
+                    .enumerate()
+                    .filter(|&(_, &cell)| cell == b'#')
+                    .map(move |(x, _)| (x as isize, y as isize))
+            })
+            .collect()
     }
+}
 
-    fn wall_at(&self, x: isize, y: isize) -> bool {
-        match (usize::try_from(x), usize::try_from(y)) {
-            (Ok(x), Ok(y)) => self.grid.get(y).and_then(|row| row.get(x)) == Some(&b'#'),
-            _ => false,
+// Walls come in reading order, so the first wall of a square is its topmost one.
+// From it, a downward vector (dx >= 0, dy > 0) to the second wall fixes the square:
+// the other two corners are (x1 - dy, y1 + dx) and that point plus the vector.
+fn count_squares(map: &Map, only_straight: bool) -> i32 {
+    let walls = map.walls();
+    let wall_set: HashSet<(isize, isize)> = walls.iter().copied().collect();
+    let mut count = 0;
+
+    for (i, &(x1, y1)) in walls.iter().enumerate() {
+        for &(x2, y2) in &walls[i + 1..] {
+            let (dx, dy) = (x2 - x1, y2 - y1);
+            if dy == 0 || dx < 0 || (only_straight && dx != 0) {
+                continue;
+            }
+            let (x3, y3) = (x1 - dy, y1 + dx);
+            if wall_set.contains(&(x3, y3)) && wall_set.contains(&(x3 + dx, y3 + dy)) {
+                count += 1;
+            }
         }
     }
+
+    count
 }
 
 fn number_of_squares(map: &Map) -> i32 {
-    let mut count = 0;
-
-    for (y, row) in map.grid.iter().enumerate() {
-        for x1 in 0..row.len() {
-            if !map.is_wall(x1, y) {
-                continue;
-            }
-            for x2 in (x1 + 1)..row.len() {
-                if !map.is_wall(x2, y) {
-                    continue;
-                }
-                let len = x2 - x1;
-                if y + len < map.grid.len()
-                    && map.is_wall(x1, y + len)
-                    && map.is_wall(x2, y + len)
-                {
-                    count += 1;
-                }
-            }
-        }
-    }
-
-    count
+    count_squares(map, true)
 }
 
 fn number_of_rotated_squares(map: &Map) -> i32 {
-    let mut count = 0;
-
-    for (y1, row) in map.grid.iter().enumerate() {
-        for x1 in 0..row.len() {
-            if !map.is_wall(x1, y1) {
-                continue;
-            }
-            for y2 in (y1 + 1)..map.grid.len() {
-                for x2 in x1..map.grid[y2].len() {
-                    if !map.is_wall(x2, y2) {
-                        continue;
-                    }
-                    let dx = (x2 - x1) as isize;
-                    let dy = (y2 - y1) as isize;
-                    let x3 = x1 as isize - dy;
-                    let y3 = y1 as isize + dx;
-                    if map.wall_at(x3, y3) && map.wall_at(x3 + dx, y3 + dy) {
-                        count += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    count
+    count_squares(map, false)
 }
 
 fn main() {}
@@ -81,86 +63,81 @@ fn main() {}
 mod tests {
     use super::*;
 
-    #[test]
-    fn counts_single_square() {
-        let map = Map::parse(
+    type Case = (&'static str, &'static str, i32);
+
+    fn check(cases: &[Case], count: fn(&Map) -> i32) {
+        for &(name, grid, expected) in cases {
+            assert_eq!(count(&Map::parse(grid)), expected, "{name}");
+        }
+    }
+
+    fn input_map() -> Map {
+        let input = std::fs::read_to_string("input.txt").expect("failed to read input.txt");
+        Map::parse(input.trim())
+    }
+
+    const SQUARES: &[Case] = &[
+        (
+            "single square",
             "\
 #...#
 .....
 .....
 .....
 #...#",
-        );
-        assert_eq!(number_of_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_square_not_touching_the_border() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "square not touching the border",
             "\
 .#..#
 .....
 .....
 .#..#
 .....",
-        );
-        assert_eq!(number_of_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_adjacent_square() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "adjacent square",
             "\
 .....
 .....
 .##..
 .##..
 .....",
-        );
-        assert_eq!(number_of_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_single_square_in_dense_map() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "single square in dense map",
             "\
 #.###
 .##.#
 ##.##
 .#.#.
 .##.#",
-        );
-        assert_eq!(number_of_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_two_nested_squares() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "two nested squares",
             "\
 #..#
 .##.
 .##.
 #..#",
-        );
-        assert_eq!(number_of_squares(&map), 2);
-    }
-
-    #[test]
-    fn counts_two_squares_sharing_corners() {
-        let map = Map::parse(
+            2,
+        ),
+        (
+            "two squares sharing corners",
             "\
 #...#
 .....
 ..#.#
 .....
 #.#.#",
-        );
-        assert_eq!(number_of_squares(&map), 2);
-    }
-
-    #[test]
-    fn counts_two_squares_in_larger_map() {
-        let map = Map::parse(
+            2,
+        ),
+        (
+            "two squares in larger map",
             "\
 #...#..
 .......
@@ -169,91 +146,73 @@ mod tests {
 #...#..
 .......
 ..#...#",
-        );
-        assert_eq!(number_of_squares(&map), 2);
-    }
-
-    #[test]
-    fn counts_two_squares_in_dense_map() {
-        let map = Map::parse(
+            2,
+        ),
+        (
+            "two squares in dense map",
             "\
 .##..
 .##.#
 .....
 #.##.
 ..##.",
-        );
-        assert_eq!(number_of_squares(&map), 2);
-    }
-
-    #[test]
-    fn counts_five_squares_in_lattice() {
-        let map = Map::parse(
+            2,
+        ),
+        (
+            "five squares in lattice",
             "\
 #.#.#
 .....
 #.#.#
 .....
 #.#.#",
-        );
-        assert_eq!(number_of_squares(&map), 5);
-    }
-
-    #[test]
-    fn counts_thirty_squares_in_full_map() {
-        let map = Map::parse(
+            5,
+        ),
+        (
+            "thirty squares in full map",
             "\
 #####
 #####
 #####
 #####
 #####",
-        );
-        assert_eq!(number_of_squares(&map), 30);
-    }
+            30,
+        ),
+    ];
 
-    #[test]
-    fn counts_single_rotated_square() {
-        let map = Map::parse(
+    const ROTATED_SQUARES: &[Case] = &[
+        (
+            "single straight square",
             "\
 #...#
 .....
 .....
 .....
 #...#",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_tilted_rotated_square() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "tilted square",
             "\
 .#...
 ....#
 .....
 #....
 ...#.",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_diamond_rotated_square() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "diamond",
             "\
 ..#..
 .....
 #...#
 .....
 ..#..",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_steep_rotated_square() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "steep tilted square",
             "\
 ....#..
 .......
@@ -262,13 +221,10 @@ mod tests {
 ......#
 .......
 ..#....",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 1);
-    }
-
-    #[test]
-    fn counts_six_rotated_squares_in_lattice() {
-        let map = Map::parse(
+            1,
+        ),
+        (
+            "six squares in lattice",
             "\
 #..#..#
 .......
@@ -277,13 +233,10 @@ mod tests {
 .......
 .......
 #..#..#",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 6);
-    }
-
-    #[test]
-    fn counts_six_rotated_squares_in_scattered_map() {
-        let map = Map::parse(
+            6,
+        ),
+        (
+            "six squares in scattered map",
             "\
 ..#....
 ....#..
@@ -292,26 +245,20 @@ mod tests {
 #....#.
 ..#....
 ....#..",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 6);
-    }
-
-    #[test]
-    fn counts_five_rotated_squares_in_dense_map() {
-        let map = Map::parse(
+            6,
+        ),
+        (
+            "five squares in dense map",
             "\
 #.###
 .##.#
 ##.##
 .#.#.
 .##.#",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 5);
-    }
-
-    #[test]
-    fn counts_196_rotated_squares_in_full_map() {
-        let map = Map::parse(
+            5,
+        ),
+        (
+            "196 squares in full map",
             "\
 #######
 #######
@@ -320,21 +267,27 @@ mod tests {
 #######
 #######
 #######",
-        );
-        assert_eq!(number_of_rotated_squares(&map), 196);
+            196,
+        ),
+    ];
+
+    #[test]
+    fn counts_squares() {
+        check(SQUARES, number_of_squares);
+    }
+
+    #[test]
+    fn counts_rotated_squares() {
+        check(ROTATED_SQUARES, number_of_rotated_squares);
     }
 
     #[test]
     fn counts_squares_in_input_file() {
-        let input = std::fs::read_to_string("input.txt").expect("failed to read input.txt");
-        let map = Map::parse(input.trim());
-        assert_eq!(number_of_squares(&map), 394);
+        assert_eq!(number_of_squares(&input_map()), 394);
     }
 
     #[test]
     fn counts_rotated_squares_in_input_file() {
-        let input = std::fs::read_to_string("input.txt").expect("failed to read input.txt");
-        let map = Map::parse(input.trim());
-        assert_eq!(number_of_rotated_squares(&map), 1968);
+        assert_eq!(number_of_rotated_squares(&input_map()), 1968);
     }
 }
