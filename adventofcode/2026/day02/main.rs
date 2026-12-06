@@ -33,6 +33,26 @@ fn distance(input: &str) -> i32 {
         .sum()
 }
 
+fn rearrange(input: &str) -> (String, i32) {
+    let mut bag: Vec<char> = input.chars().collect();
+    let mut current = WAYPOINTS[0];
+    let mut result = String::with_capacity(input.len());
+
+    while !bag.is_empty() {
+        let (index, &next) = bag
+            .iter()
+            .enumerate()
+            .max_by_key(|&(_, &c)| waypoints_distance(current, c))
+            .unwrap();
+        bag.remove(index);
+        result.push(next);
+        current = next;
+    }
+
+    let total = distance(&result);
+    (result, total)
+}
+
 fn main() {
     let input = load("input.txt");
     println!("{}", input);
@@ -84,6 +104,32 @@ mod tests {
     fn distance_of_input_file() {
         let input = load("input.txt");
         assert_eq!(distance(&input), 3790);
+    }
+
+    #[test]
+    fn rearrange_rybryb() {
+        assert_eq!(rearrange("rybryb"), ("rrbbyy".to_string(), 32));
+    }
+
+    #[test]
+    fn rearrange_vrvbvg() {
+        assert_eq!(rearrange("vrvbvg"), ("rvvvbg".to_string(), 33));
+    }
+
+    #[test]
+    fn rearrange_groovyyoyo_distance() {
+        assert_eq!(rearrange("groovyyoyo").1, 55);
+    }
+
+    #[test]
+    fn rearrange_roygbv_x3_distance() {
+        assert_eq!(rearrange("roygbvroygbvroygbv").1, 103);
+    }
+
+    #[test]
+    fn rearrange_input_file_distance() {
+        let input = load("input.txt");
+        assert_eq!(rearrange(&input).1, 6409);
     }
 
     #[test]
